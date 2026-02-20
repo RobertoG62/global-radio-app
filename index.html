@@ -1,0 +1,474 @@
+<!DOCTYPE html>
+<html lang="en" class="h-full">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Global Radio</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      theme: {
+        extend: {
+          colors: {
+            gray: {
+              750: '#2d3748',
+              850: '#1a202c',
+              950: '#0d1117',
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Scrollbar styling for dark theme */
+    ::-webkit-scrollbar { width: 6px; }
+    ::-webkit-scrollbar-track { background: #1a202c; }
+    ::-webkit-scrollbar-thumb { background: #4a5568; border-radius: 3px; }
+
+    /* Player bar slide-up animation */
+    #player-bar {
+      transform: translateY(100%);
+      transition: transform 0.3s ease-out;
+    }
+    #player-bar.visible {
+      transform: translateY(0);
+    }
+
+    /* Buffering pulse animation */
+    @keyframes pulse-ring {
+      0% { opacity: 1; }
+      50% { opacity: 0.3; }
+      100% { opacity: 1; }
+    }
+    .buffering { animation: pulse-ring 1.5s ease-in-out infinite; }
+
+    /* Fade-in for station cards */
+    .station-card {
+      opacity: 0;
+      transform: translateY(8px);
+      animation: fadeUp 0.3s ease forwards;
+    }
+    @keyframes fadeUp {
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="h-full bg-gray-950 text-gray-100 flex flex-col overflow-hidden">
+
+  <!-- ============ HEADER ============ -->
+  <header class="bg-gray-900 px-4 py-3 flex items-center gap-3 shrink-0 border-b border-gray-800">
+    <div class="text-2xl">📻</div>
+    <div>
+      <h1 class="text-lg font-bold leading-tight">Global Radio</h1>
+      <p id="status-text" class="text-xs text-gray-400">Loading stations...</p>
+    </div>
+  </header>
+
+  <!-- ============ FILTER BAR ============ -->
+  <div class="bg-gray-900 px-4 py-3 flex flex-col sm:flex-row gap-2 shrink-0 border-b border-gray-700">
+    <select id="country-select"
+      class="flex-1 bg-gray-700 border border-gray-600 rounded-md px-3 py-2 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      <option value="">All Countries</option>
+    </select>
+    <select id="tag-select"
+      class="flex-1 bg-gray-700 border border-gray-600 rounded-md px-3 py-2 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
+      <option value="">All Genres</option>
+    </select>
+    <div class="flex gap-2 flex-1">
+      <input id="search-input" type="text" placeholder="Search station name..."
+        class="flex-1 bg-gray-700 border border-gray-600 rounded-md px-3 py-2 text-sm text-gray-100 placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500" />
+      <button id="search-btn"
+        class="bg-indigo-600 hover:bg-indigo-500 text-white px-4 py-2 rounded-md text-sm font-medium transition-colors shrink-0">
+        Search
+      </button>
+    </div>
+  </div>
+
+  <!-- ============ STATION LIST ============ -->
+  <main id="station-list" class="flex-1 overflow-y-auto px-4 py-3 space-y-2 pb-24">
+    <!-- Stations rendered here by JS -->
+  </main>
+
+  <!-- ============ PLAYER BAR ============ -->
+  <div id="player-bar" class="fixed bottom-0 left-0 right-0 bg-gray-900 border-t border-gray-700 px-4 py-3 flex items-center gap-3 z-50">
+    <img id="player-favicon" src="" alt="" class="w-10 h-10 rounded-md bg-gray-700 object-cover shrink-0" />
+    <div class="flex-1 min-w-0">
+      <p id="player-name" class="text-sm font-medium truncate">No station selected</p>
+      <p id="player-country" class="text-xs text-gray-400 truncate"></p>
+    </div>
+    <div id="player-buffering" class="hidden buffering text-gray-400">
+      <svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
+    </div>
+    <button id="play-pause-btn" class="bg-indigo-600 hover:bg-indigo-500 w-10 h-10 rounded-full flex items-center justify-center transition-colors shrink-0">
+      <svg id="icon-play" class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M6.3 2.84A1.5 1.5 0 004 4.11v11.78a1.5 1.5 0 002.3 1.27l9.344-5.891a1.5 1.5 0 000-2.538L6.3 2.84z"/></svg>
+      <svg id="icon-pause" class="w-5 h-5 hidden" fill="currentColor" viewBox="0 0 20 20"><path d="M5.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75A.75.75 0 007.25 3h-1.5zM12.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75a.75.75 0 00-.75-.75h-1.5z"/></svg>
+    </button>
+    <input id="volume-slider" type="range" min="0" max="100" value="80"
+      class="w-20 sm:w-28 accent-indigo-500 shrink-0" />
+  </div>
+
+  <!-- ============ ERROR TOAST ============ -->
+  <div id="error-toast" class="fixed top-4 right-4 bg-red-900 text-red-100 px-4 py-2 rounded-lg text-sm shadow-lg hidden z-50 transition-opacity"></div>
+
+  <!-- Hidden audio element -->
+  <audio id="audio-el" preload="none"></audio>
+
+  <script>
+    // ===================================================
+    // STATE
+    // ===================================================
+    const STATE = {
+      countries: [],
+      tags: [],
+      stations: [],
+      currentStation: null,
+      isPlaying: false,
+      isLoading: false,
+      audioReady: false,
+    };
+
+    // ===================================================
+    // DOM REFERENCES
+    // ===================================================
+    const $ = (sel) => document.querySelector(sel);
+    const audio = $('#audio-el');
+    const stationList = $('#station-list');
+    const countrySelect = $('#country-select');
+    const tagSelect = $('#tag-select');
+    const searchInput = $('#search-input');
+    const searchBtn = $('#search-btn');
+    const playerBar = $('#player-bar');
+    const playerFavicon = $('#player-favicon');
+    const playerName = $('#player-name');
+    const playerCountry = $('#player-country');
+    const playerBuffering = $('#player-buffering');
+    const playPauseBtn = $('#play-pause-btn');
+    const iconPlay = $('#icon-play');
+    const iconPause = $('#icon-pause');
+    const volumeSlider = $('#volume-slider');
+    const statusText = $('#status-text');
+    const errorToast = $('#error-toast');
+
+    // ===================================================
+    // API LAYER
+    // ===================================================
+
+    const API_MIRRORS = [
+      'https://de1.api.radio-browser.info',
+      'https://nl1.api.radio-browser.info',
+      'https://at1.api.radio-browser.info',
+    ];
+
+    // Returns a random API base URL for basic load distribution
+    function getApiBase() {
+      return API_MIRRORS[Math.floor(Math.random() * API_MIRRORS.length)];
+    }
+
+    // Fetches list of countries with 50+ stations
+    async function fetchCountries() {
+      try {
+        const res = await fetch(`${getApiBase()}/json/countries?order=name&reverse=false`);
+        const data = await res.json();
+        STATE.countries = data.filter(c => c.stationcount >= 50);
+        const frag = document.createDocumentFragment();
+        STATE.countries.forEach(c => {
+          const opt = document.createElement('option');
+          opt.value = c.name;
+          opt.textContent = `${countryCodeToFlag(c.iso_3166_1)} ${c.name} (${c.stationcount})`;
+          frag.appendChild(opt);
+        });
+        countrySelect.appendChild(frag);
+      } catch (e) {
+        showError('Failed to load countries');
+      }
+    }
+
+    // Fetches top 50 genre tags with 50+ stations
+    async function fetchTags() {
+      try {
+        const res = await fetch(`${getApiBase()}/json/tags?order=stationcount&reverse=true&limit=200`);
+        const data = await res.json();
+        STATE.tags = data.filter(t => t.stationcount >= 50).slice(0, 50);
+        const frag = document.createDocumentFragment();
+        STATE.tags.forEach(t => {
+          const opt = document.createElement('option');
+          opt.value = t.name;
+          opt.textContent = `${t.name} (${t.stationcount})`;
+          frag.appendChild(opt);
+        });
+        tagSelect.appendChild(frag);
+      } catch (e) {
+        showError('Failed to load genres');
+      }
+    }
+
+    // Searches stations with combined filters (country + tag + name)
+    async function fetchStations() {
+      const country = countrySelect.value;
+      const tag = tagSelect.value;
+      const name = searchInput.value.trim();
+
+      STATE.isLoading = true;
+      renderLoadingState();
+
+      const params = new URLSearchParams({
+        limit: '50',
+        hidebroken: 'true',
+        order: 'votes',
+        reverse: 'true',
+      });
+      if (country) params.set('country', country);
+      if (tag) params.set('tag', tag);
+      if (name) params.set('name', name);
+
+      try {
+        const res = await fetch(`${getApiBase()}/json/stations/search?${params}`);
+        STATE.stations = await res.json();
+        statusText.textContent = `${STATE.stations.length} stations found`;
+        renderStations(STATE.stations);
+      } catch (e) {
+        showError('Failed to fetch stations');
+        renderEmptyState('Could not connect to radio directory. Please try again.');
+      } finally {
+        STATE.isLoading = false;
+      }
+    }
+
+    // Registers a click on the station and returns the resolved stream URL
+    async function registerClick(stationuuid) {
+      try {
+        const res = await fetch(`${getApiBase()}/json/url/${stationuuid}`);
+        const data = await res.json();
+        return data.ok ? data.url : null;
+      } catch {
+        return null;
+      }
+    }
+
+    // ===================================================
+    // PLAYER FUNCTIONS
+    // ===================================================
+
+    // Starts playing a station: registers click, sets audio src, plays
+    async function playStation(station) {
+      STATE.currentStation = station;
+      STATE.isPlaying = false;
+      STATE.audioReady = false;
+      renderPlayerBar();
+      highlightActiveCard();
+
+      playerBuffering.classList.remove('hidden');
+      const resolvedUrl = await registerClick(station.stationuuid);
+      const streamUrl = resolvedUrl || station.url_resolved || station.url;
+
+      audio.src = streamUrl;
+      try {
+        await audio.play();
+      } catch (e) {
+        showError('Could not play this station. Try another one.');
+        playerBuffering.classList.add('hidden');
+      }
+    }
+
+    // Toggles between play and pause
+    function togglePlayPause() {
+      if (!STATE.currentStation) return;
+      if (STATE.isPlaying) {
+        audio.pause();
+      } else {
+        audio.play().catch(() => showError('Playback failed'));
+      }
+    }
+
+    // Sets audio volume from range slider (0-100 → 0-1)
+    function setVolume(value) {
+      audio.volume = value / 100;
+    }
+
+    // Handles audio element errors
+    function handleAudioError() {
+      STATE.isPlaying = false;
+      STATE.audioReady = false;
+      playerBuffering.classList.add('hidden');
+      renderPlayerBar();
+      showError('Stream error. Station may be offline.');
+    }
+
+    // ===================================================
+    // UI RENDER FUNCTIONS
+    // ===================================================
+
+    // Renders the station cards list
+    function renderStations(stations) {
+      if (stations.length === 0) {
+        renderEmptyState('No stations found. Try different filters.');
+        return;
+      }
+
+      stationList.innerHTML = stations.map((s, i) => {
+        const flag = countryCodeToFlag(s.countrycode);
+        const tags = (s.tags || '').split(',').filter(Boolean).slice(0, 3);
+        const isActive = STATE.currentStation && STATE.currentStation.stationuuid === s.stationuuid;
+        const bitrate = s.bitrate ? `${s.bitrate} kbps` : '';
+        const delay = Math.min(i * 30, 300);
+
+        return `
+          <div class="station-card flex items-center gap-3 p-3 rounded-lg cursor-pointer transition-colors
+            ${isActive ? 'bg-gray-700 border border-indigo-500' : 'bg-gray-800 border border-transparent hover:bg-gray-750'}"
+            style="animation-delay: ${delay}ms"
+            data-uuid="${s.stationuuid}" onclick="playStation(STATE.stations[${i}])">
+            <img src="${s.favicon || ''}" alt="" class="w-10 h-10 rounded-md bg-gray-700 object-cover shrink-0"
+              onerror="this.src='data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22><rect fill=%22%234a5568%22 width=%2240%22 height=%2240%22 rx=%228%22/><text x=%2220%22 y=%2226%22 text-anchor=%22middle%22 font-size=%2220%22>📻</text></svg>'" />
+            <div class="flex-1 min-w-0">
+              <p class="text-sm font-medium truncate">${escapeHtml(s.name)}</p>
+              <div class="flex items-center gap-2 mt-0.5 flex-wrap">
+                <span class="text-xs text-gray-400">${flag} ${escapeHtml(s.country || '')}</span>
+                ${tags.map(t => `<span class="bg-gray-700 text-gray-300 text-xs rounded-full px-2 py-0.5">${escapeHtml(t.trim())}</span>`).join('')}
+                ${bitrate ? `<span class="text-xs text-gray-500">${bitrate}</span>` : ''}
+              </div>
+            </div>
+            <div class="shrink-0 text-indigo-400">
+              ${isActive && STATE.isPlaying
+                ? '<svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M5.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75A.75.75 0 007.25 3h-1.5zM12.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75a.75.75 0 00-.75-.75h-1.5z"/></svg>'
+                : '<svg class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M6.3 2.84A1.5 1.5 0 004 4.11v11.78a1.5 1.5 0 002.3 1.27l9.344-5.891a1.5 1.5 0 000-2.538L6.3 2.84z"/></svg>'
+              }
+            </div>
+          </div>`;
+      }).join('');
+    }
+
+    // Updates the player bar UI (name, favicon, play/pause icon)
+    function renderPlayerBar() {
+      if (!STATE.currentStation) return;
+
+      playerBar.classList.add('visible');
+      playerName.textContent = STATE.currentStation.name;
+      playerCountry.textContent = `${countryCodeToFlag(STATE.currentStation.countrycode)} ${STATE.currentStation.country || ''}`;
+      playerFavicon.src = STATE.currentStation.favicon || '';
+      playerFavicon.onerror = function () {
+        this.src = 'data:image/svg+xml,<svg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 40 40%22><rect fill=%22%234a5568%22 width=%2240%22 height=%2240%22 rx=%228%22/><text x=%2220%22 y=%2226%22 text-anchor=%22middle%22 font-size=%2220%22>📻</text></svg>';
+      };
+
+      if (STATE.isPlaying) {
+        iconPlay.classList.add('hidden');
+        iconPause.classList.remove('hidden');
+      } else {
+        iconPlay.classList.remove('hidden');
+        iconPause.classList.add('hidden');
+      }
+    }
+
+    // Shows loading skeleton cards
+    function renderLoadingState() {
+      stationList.innerHTML = Array.from({ length: 6 }, () => `
+        <div class="flex items-center gap-3 p-3 rounded-lg bg-gray-800 animate-pulse">
+          <div class="w-10 h-10 rounded-md bg-gray-700 shrink-0"></div>
+          <div class="flex-1 space-y-2">
+            <div class="h-3 bg-gray-700 rounded w-3/4"></div>
+            <div class="h-2 bg-gray-700 rounded w-1/2"></div>
+          </div>
+        </div>`).join('');
+    }
+
+    // Shows empty state message
+    function renderEmptyState(message) {
+      stationList.innerHTML = `
+        <div class="flex flex-col items-center justify-center py-20 text-gray-500">
+          <svg class="w-12 h-12 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
+              d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/>
+          </svg>
+          <p class="text-sm">${message}</p>
+        </div>`;
+    }
+
+    // Shows a temporary error toast (auto-dismiss after 3 seconds)
+    function showError(message) {
+      errorToast.textContent = message;
+      errorToast.classList.remove('hidden');
+      setTimeout(() => errorToast.classList.add('hidden'), 3000);
+    }
+
+    // Highlights the currently playing station card
+    function highlightActiveCard() {
+      stationList.querySelectorAll('.station-card').forEach(card => {
+        const isActive = card.dataset.uuid === STATE.currentStation?.stationuuid;
+        if (isActive) {
+          card.classList.add('bg-gray-700', 'border-indigo-500');
+          card.classList.remove('bg-gray-800', 'border-transparent');
+        } else {
+          card.classList.remove('bg-gray-700', 'border-indigo-500');
+          card.classList.add('bg-gray-800', 'border-transparent');
+        }
+      });
+    }
+
+    // ===================================================
+    // UTILITY FUNCTIONS
+    // ===================================================
+
+    // Converts ISO 3166-1 alpha-2 country code to flag emoji
+    function countryCodeToFlag(code) {
+      if (!code || code.length !== 2) return '';
+      return String.fromCodePoint(
+        ...[...code.toUpperCase()].map(c => 0x1F1E6 + c.charCodeAt(0) - 65)
+      );
+    }
+
+    // Escapes HTML to prevent XSS from station names/tags
+    function escapeHtml(str) {
+      const div = document.createElement('div');
+      div.textContent = str;
+      return div.innerHTML;
+    }
+
+    // ===================================================
+    // EVENT WIRING
+    // ===================================================
+    document.addEventListener('DOMContentLoaded', () => {
+      // Set initial volume
+      audio.volume = volumeSlider.value / 100;
+
+      // Audio events
+      audio.addEventListener('playing', () => {
+        STATE.isPlaying = true;
+        STATE.audioReady = true;
+        playerBuffering.classList.add('hidden');
+        renderPlayerBar();
+        highlightActiveCard();
+      });
+
+      audio.addEventListener('pause', () => {
+        STATE.isPlaying = false;
+        renderPlayerBar();
+        highlightActiveCard();
+      });
+
+      audio.addEventListener('waiting', () => {
+        playerBuffering.classList.remove('hidden');
+      });
+
+      audio.addEventListener('error', handleAudioError);
+
+      // Search controls
+      searchBtn.addEventListener('click', fetchStations);
+      searchInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') fetchStations();
+      });
+      countrySelect.addEventListener('change', fetchStations);
+      tagSelect.addEventListener('change', fetchStations);
+
+      // Player controls
+      playPauseBtn.addEventListener('click', togglePlayPause);
+      volumeSlider.addEventListener('input', (e) => setVolume(e.target.value));
+
+      // Initial load: populate filters + load top stations
+      Promise.all([fetchCountries(), fetchTags()]).then(() => {
+        statusText.textContent = 'Ready — pick a country or genre';
+      });
+      fetchStations();
+    });
+  </script>
+</body>
+</html>
