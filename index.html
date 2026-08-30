@@ -4,22 +4,10 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Global Radio</title>
-  <script src="https://cdn.tailwindcss.com"></script>
-  <script>
-    tailwind.config = {
-      theme: {
-        extend: {
-          colors: {
-            gray: {
-              750: '#2d3748',
-              850: '#1a202c',
-              950: '#0d1117',
-            }
-          }
-        }
-      }
-    }
-  </script>
+  <!-- Built stylesheet instead of the Tailwind play CDN, which is a
+       development tool and pulled a script from a third party on every load.
+       The custom greys live in twbuild/tw-global-radio-app.js. -->
+  <link rel="stylesheet" href="assets/css/tailwind.css" />
   <style>
     /* Scrollbar styling for dark theme */
     ::-webkit-scrollbar { width: 6px; }
@@ -67,11 +55,11 @@
 
   <!-- ============ FILTER BAR ============ -->
   <div class="bg-gray-900 px-4 py-3 flex flex-col sm:flex-row gap-2 shrink-0 border-b border-gray-700">
-    <select id="country-select"
+    <select id="country-select" aria-label="Filter by country"
       class="flex-1 bg-gray-700 border border-gray-600 rounded-md px-3 py-2 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
       <option value="">All Countries</option>
     </select>
-    <select id="tag-select"
+    <select id="tag-select" aria-label="Filter by genre"
       class="flex-1 bg-gray-700 border border-gray-600 rounded-md px-3 py-2 text-sm text-gray-100 focus:outline-none focus:ring-2 focus:ring-indigo-500">
       <option value="">All Genres</option>
     </select>
@@ -100,11 +88,11 @@
     <div id="player-buffering" class="hidden buffering text-gray-400">
       <svg class="w-5 h-5 animate-spin" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
     </div>
-    <button id="play-pause-btn" class="bg-indigo-600 hover:bg-indigo-500 w-10 h-10 rounded-full flex items-center justify-center transition-colors shrink-0">
+    <button id="play-pause-btn" aria-label="Play or pause the current station" class="bg-indigo-600 hover:bg-indigo-500 w-10 h-10 rounded-full flex items-center justify-center transition-colors shrink-0">
       <svg id="icon-play" class="w-5 h-5" fill="currentColor" viewBox="0 0 20 20"><path d="M6.3 2.84A1.5 1.5 0 004 4.11v11.78a1.5 1.5 0 002.3 1.27l9.344-5.891a1.5 1.5 0 000-2.538L6.3 2.84z"/></svg>
       <svg id="icon-pause" class="w-5 h-5 hidden" fill="currentColor" viewBox="0 0 20 20"><path d="M5.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75A.75.75 0 007.25 3h-1.5zM12.75 3a.75.75 0 00-.75.75v12.5c0 .414.336.75.75.75h1.5a.75.75 0 00.75-.75V3.75a.75.75 0 00-.75-.75h-1.5z"/></svg>
     </button>
-    <input id="volume-slider" type="range" min="0" max="100" value="80"
+    <input id="volume-slider" type="range" aria-label="Volume" min="0" max="100" value="80"
       class="w-20 sm:w-28 accent-indigo-500 shrink-0" />
   </div>
 
@@ -165,10 +153,34 @@
       return API_MIRRORS[Math.floor(Math.random() * API_MIRRORS.length)];
     }
 
+    // Picking a mirror at random with no fallback meant that whenever one was
+    // down every request that happened to draw it simply failed. Two of the
+    // three were unreachable on 30.08.2026, so most page loads showed
+    // "could not connect" even though the directory was up. This tries each
+    // mirror in turn and remembers the one that answered.
+    let workingMirror = null;
+    async function apiFetch(path) {
+      const order = workingMirror
+        ? [workingMirror, ...API_MIRRORS.filter(m => m !== workingMirror)]
+        : API_MIRRORS;
+      let lastError = null;
+      for (const base of order) {
+        try {
+          const res = await fetch(`${base}${path}`);
+          if (!res.ok) { lastError = new Error(`HTTP ${res.status}`); continue; }
+          workingMirror = base;
+          return res;
+        } catch (e) {
+          lastError = e;
+        }
+      }
+      throw lastError || new Error('all radio directory mirrors are unreachable');
+    }
+
     // Fetches list of countries with 50+ stations
     async function fetchCountries() {
       try {
-        const res = await fetch(`${getApiBase()}/json/countries?order=name&reverse=false`);
+        const res = await apiFetch('/json/countries?order=name&reverse=false');
         const data = await res.json();
         STATE.countries = data.filter(c => c.stationcount >= 50);
         const frag = document.createDocumentFragment();
@@ -187,7 +199,7 @@
     // Fetches top 50 genre tags with 50+ stations
     async function fetchTags() {
       try {
-        const res = await fetch(`${getApiBase()}/json/tags?order=stationcount&reverse=true&limit=200`);
+        const res = await apiFetch('/json/tags?order=stationcount&reverse=true&limit=200');
         const data = await res.json();
         STATE.tags = data.filter(t => t.stationcount >= 50).slice(0, 50);
         const frag = document.createDocumentFragment();
@@ -223,7 +235,7 @@
       if (name) params.set('name', name);
 
       try {
-        const res = await fetch(`${getApiBase()}/json/stations/search?${params}`);
+        const res = await apiFetch(`/json/stations/search?${params}`);
         STATE.stations = await res.json();
         statusText.textContent = `${STATE.stations.length} stations found`;
         renderStations(STATE.stations);
@@ -238,7 +250,7 @@
     // Registers a click on the station and returns the resolved stream URL
     async function registerClick(stationuuid) {
       try {
-        const res = await fetch(`${getApiBase()}/json/url/${stationuuid}`);
+        const res = await apiFetch(`/json/url/${stationuuid}`);
         const data = await res.json();
         return data.ok ? data.url : null;
       } catch {
@@ -325,7 +337,7 @@
               <div class="flex items-center gap-2 mt-0.5 flex-wrap">
                 <span class="text-xs text-gray-400">${flag} ${escapeHtml(s.country || '')}</span>
                 ${tags.map(t => `<span class="bg-gray-700 text-gray-300 text-xs rounded-full px-2 py-0.5">${escapeHtml(t.trim())}</span>`).join('')}
-                ${bitrate ? `<span class="text-xs text-gray-500">${bitrate}</span>` : ''}
+                ${bitrate ? `<span class="text-xs text-gray-400">${bitrate}</span>` : ''}
               </div>
             </div>
             <div class="shrink-0 text-indigo-400">
@@ -374,7 +386,7 @@
     // Shows empty state message
     function renderEmptyState(message) {
       stationList.innerHTML = `
-        <div class="flex flex-col items-center justify-center py-20 text-gray-500">
+        <div class="flex flex-col items-center justify-center py-20 text-gray-400">
           <svg class="w-12 h-12 mb-3" fill="none" stroke="currentColor" viewBox="0 0 24 24">
             <path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5"
               d="M21 21l-5.197-5.197m0 0A7.5 7.5 0 105.196 5.196a7.5 7.5 0 0010.607 10.607z"/>
@@ -470,5 +482,11 @@
       fetchStations();
     });
   </script>
+  <footer class="policy-links text-center text-xs text-gray-400 py-4 border-t border-gray-800">
+    <a class="underline hover:text-gray-300" href="privacy.html">Privacy</a> &middot;
+    <a class="underline hover:text-gray-300" href="terms.html">Terms</a> &middot;
+    <a class="underline hover:text-gray-300" href="accessibility.html">Accessibility</a>
+    <p class="mt-1">Streams are played directly from each broadcaster&#39;s server.</p>
+  </footer>
 </body>
 </html>
